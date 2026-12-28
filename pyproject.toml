@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-assistant"
+version = "0.1.0"
+description = "Minimal local RAG assistant over fictional contracts and payslips (Ollama + Chroma)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "langchain-core==0.3.63",
+  "langchain-text-splitters==0.3.8",
+  "langchain-ollama==0.3.3",
+  "langchain-chroma==0.2.3",
+  "chromadb==0.6.3",
+  "streamlit==1.45.0",
+  "pydantic==2.11.4",
+  "pydantic-settings==2.9.1",
+  "python-dotenv==1.1.0",
+  "httpx==0.28.1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==8.3.5",
+]
+
+[project.scripts]
+rag-assistant = "rag_assistant.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = [
+  "ignore::DeprecationWarning",
+]
