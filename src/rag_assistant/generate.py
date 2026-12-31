@@ -8,6 +8,7 @@ from typing import Protocol
 
 from rag_assistant.config import Settings, get_settings
 from rag_assistant.observability import (
+    langchain_callbacks,
     record_query,
     sanitize_question,
     set_span_attributes,
@@ -37,11 +38,16 @@ class OllamaChatClient:
         from langchain_ollama import ChatOllama
 
         self._model = settings.ollama_model
+        chat_kwargs: dict = {}
+        callbacks = langchain_callbacks()
+        if callbacks:
+            chat_kwargs["callbacks"] = callbacks
         self._llm = ChatOllama(
             model=settings.ollama_model,
             base_url=settings.ollama_base_url,
             timeout=settings.ollama_timeout_seconds,
             temperature=0,
+            **chat_kwargs,
         )
 
     def complete(self, prompt: str) -> str:
@@ -54,7 +60,11 @@ class OllamaChatClient:
                 "gen_ai.operation.name": "chat",
             },
         ) as span:
-            message = self._llm.invoke(prompt)
+            callbacks = langchain_callbacks()
+            if callbacks:
+                message = self._llm.invoke(prompt, config={"callbacks": callbacks})
+            else:
+                message = self._llm.invoke(prompt)
             set_span_attributes(span, usage_attributes(message))
             content = getattr(message, "content", message)
             return str(content).strip()

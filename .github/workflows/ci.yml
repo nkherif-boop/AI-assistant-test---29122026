@@ -31,5 +31,6 @@ jobs:
         env:
           RAG_USE_FAKE_EMBEDDINGS: "true"
           ANONYMIZED_TELEMETRY: "False"
+          SPLUNK_AO_ENABLED: "false"
           OTEL_ENABLED: "false"
         run: pytest

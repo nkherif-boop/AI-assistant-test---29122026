@@ -40,13 +40,34 @@ class Settings(BaseSettings):
         default=False,
         validation_alias=AliasChoices("RAG_USE_FAKE_EMBEDDINGS", "USE_FAKE_EMBEDDINGS"),
     )
-    otel_enabled: bool = Field(
+    splunk_ao_enabled: bool = Field(
         default=False,
-        validation_alias=AliasChoices("OTEL_ENABLED", "otel_enabled"),
+        validation_alias=AliasChoices(
+            "SPLUNK_AO_ENABLED",
+            "OTEL_ENABLED",
+            "splunk_ao_enabled",
+            "otel_enabled",
+        ),
     )
     otel_service_name: str = Field(
         default="rag-assistant",
         validation_alias=AliasChoices("OTEL_SERVICE_NAME", "otel_service_name"),
+    )
+    splunk_ao_project: str = Field(
+        default="rag-assistant",
+        validation_alias=AliasChoices("SPLUNK_AO_PROJECT", "splunk_ao_project"),
+    )
+    splunk_ao_agent_stream: str = Field(
+        default="rag-assistant-local",
+        validation_alias=AliasChoices("SPLUNK_AO_AGENT_STREAM", "splunk_ao_agent_stream"),
+    )
+    splunk_ao_console_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SPLUNK_AO_CONSOLE_URL", "splunk_ao_console_url"),
+    )
+    splunk_ao_realm: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SPLUNK_AO_REALM", "splunk_ao_realm"),
     )
     otel_exporter_otlp_endpoint: str | None = Field(
         default=None,
@@ -54,10 +75,6 @@ class Settings(BaseSettings):
             "OTEL_EXPORTER_OTLP_ENDPOINT",
             "otel_exporter_otlp_endpoint",
         ),
-    )
-    splunk_realm: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("SPLUNK_REALM", "splunk_realm"),
     )
 
     @field_validator("ollama_base_url")
@@ -108,7 +125,30 @@ class Settings(BaseSettings):
             raise ValueError("OTEL_EXPORTER_OTLP_ENDPOINT must not contain credentials")
         return cleaned.rstrip("/")
 
-    @field_validator("splunk_realm")
+    @field_validator("splunk_ao_project", "splunk_ao_agent_stream")
+    @classmethod
+    def _safe_ao_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", cleaned):
+            raise ValueError("SPLUNK_AO_PROJECT / SPLUNK_AO_AGENT_STREAM must be 1-64 letters, digits, '.', '_' or '-'")
+        return cleaned
+
+    @field_validator("splunk_ao_console_url")
+    @classmethod
+    def _http_console_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        parsed = urlparse(cleaned)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("SPLUNK_AO_CONSOLE_URL must be an http(s) URL with a host")
+        if parsed.username or parsed.password:
+            raise ValueError("SPLUNK_AO_CONSOLE_URL must not contain credentials")
+        return cleaned.rstrip("/")
+
+    @field_validator("splunk_ao_realm")
     @classmethod
     def _safe_realm(cls, value: str | None) -> str | None:
         if value is None:
@@ -117,7 +157,7 @@ class Settings(BaseSettings):
         if not cleaned:
             return None
         if not re.fullmatch(r"[A-Za-z0-9]{2,16}", cleaned):
-            raise ValueError("SPLUNK_REALM must be 2-16 alphanumeric characters (e.g. us0, eu0)")
+            raise ValueError("SPLUNK_AO_REALM must be 2-16 alphanumeric characters (e.g. us0, eu0)")
         return cleaned.lower()
 
 

@@ -10,6 +10,8 @@ from rag_assistant.generate import RagAnswer, answer
 from rag_assistant.ingest import ingest
 from rag_assistant.observability import (
     configure,
+    langchain_callbacks,
+    redact_prompt_text,
     reset_for_tests,
     sanitize_question,
     shutdown,
@@ -52,10 +54,11 @@ def _all_attr_values(exporter) -> str:
     return " ".join(parts)
 
 
-def test_otel_disabled_by_default(settings: Settings) -> None:
+def test_ao_disabled_by_default(settings: Settings) -> None:
     reset_for_tests()
-    assert settings.otel_enabled is False
+    assert settings.splunk_ao_enabled is False
     assert configure(settings) is False
+    assert langchain_callbacks() == []
     count = ingest(settings)
     assert count >= 4
     shutdown(timeout_millis=100)
@@ -99,6 +102,7 @@ def test_ingest_and_ask_emit_expected_spans(settings: Settings, span_exporter) -
     assert result.sources[0].content not in dumped
     assert "2 731,45" not in dumped
     assert "DOCUMENT FICTIF" not in dumped
+    assert langchain_callbacks() == []
 
 
 def test_retrieve_records_question_not_payload(ingested: Settings, span_exporter) -> None:
@@ -112,18 +116,35 @@ def test_retrieve_records_question_not_payload(ingested: Settings, span_exporter
     assert chunks[0].content not in dumped
 
 
+def test_rejects_credentials_in_console_url() -> None:
+    with pytest.raises(ValidationError):
+        Settings(splunk_ao_console_url="https://user:secret@console.example.internal")
+    with pytest.raises(ValidationError):
+        Settings(splunk_ao_console_url="file:///tmp/ao")
+
+
 def test_rejects_credentials_in_otlp_endpoint() -> None:
     with pytest.raises(ValidationError):
-        Settings(otel_exporter_otlp_endpoint="http://user:secret@127.0.0.1:4317")
-    with pytest.raises(ValidationError):
-        Settings(otel_exporter_otlp_endpoint="file:///tmp/otel")
+        Settings(otel_exporter_otlp_endpoint="http://user:secret@127.0.0.1:4318")
 
 
-def test_direct_ingest_requires_token(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("SPLUNK_ACCESS_TOKEN", raising=False)
-    cfg = settings.model_copy(update={"otel_enabled": True, "splunk_realm": "us0"})
-    with pytest.raises(ValueError, match="SPLUNK_ACCESS_TOKEN"):
+def test_enabled_requires_ao_credentials(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SPLUNK_AO_API_KEY", raising=False)
+    monkeypatch.delenv("SPLUNK_AO_O11Y_TOKEN", raising=False)
+    cfg = settings.model_copy(update={"splunk_ao_enabled": True, "splunk_ao_realm": "us0"})
+    with pytest.raises(ValueError, match="SPLUNK_AO_O11Y_TOKEN"):
         configure(cfg, force=True)
+
+
+def test_redact_prompt_drops_document_bodies() -> None:
+    prompt = (
+        "DOCUMENT FICTIF\nContext:\nsource=fiche-de-paie-2026-01-camille.md\n"
+        "net à payer 2 731,45 EUR\nQuestion:\nQuel est le salaire net ?"
+    )
+    redacted = redact_prompt_text(prompt)
+    assert "2 731,45" not in redacted
+    assert "salaire net" in redacted
+    assert "omitted" in redacted
 
 
 def test_sanitize_question_strips_controls_and_truncates() -> None:
