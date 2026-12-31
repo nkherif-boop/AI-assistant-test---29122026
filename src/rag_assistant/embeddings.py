@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from langchain_core.embeddings import Embeddings
 
 from rag_assistant.config import Settings
+from rag_assistant.observability import start_span
 
 _TOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ0-9]+", re.UNICODE)
 _DEFAULT_DIM = 256
@@ -84,14 +85,48 @@ class DeterministicEmbeddings(Embeddings):
         return [x / norm for x in vec]
 
 
+class TracedEmbeddings(Embeddings):
+    """Wrap an embedder with spans. Never records input text."""
+
+    def __init__(self, inner: Embeddings, model_name: str) -> None:
+        self._inner = inner
+        self.model_name = model_name
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        with start_span(
+            "rag.embeddings",
+            {
+                "rag.operation": "embed_documents",
+                "gen_ai.system": "ollama",
+                "gen_ai.request.model": self.model_name,
+                "rag.embedding_count": len(texts),
+            },
+        ):
+            return self._inner.embed_documents(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        with start_span(
+            "rag.embeddings.query",
+            {
+                "rag.operation": "embed_query",
+                "gen_ai.system": "ollama",
+                "gen_ai.request.model": self.model_name,
+            },
+        ):
+            return self._inner.embed_query(text)
+
+
 def build_embeddings(settings: Settings) -> Embeddings:
     if settings.use_fake_embeddings:
-        return DeterministicEmbeddings()
+        return TracedEmbeddings(DeterministicEmbeddings(), "deterministic")
     from langchain_ollama import OllamaEmbeddings
 
-    return OllamaEmbeddings(
-        model=settings.ollama_embed_model,
-        base_url=settings.ollama_base_url,
+    return TracedEmbeddings(
+        OllamaEmbeddings(
+            model=settings.ollama_embed_model,
+            base_url=settings.ollama_base_url,
+        ),
+        settings.ollama_embed_model,
     )
 
 

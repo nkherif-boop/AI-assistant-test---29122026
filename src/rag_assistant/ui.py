@@ -8,6 +8,7 @@ import streamlit as st
 
 from rag_assistant.config import get_settings
 from rag_assistant.generate import answer
+from rag_assistant.observability import configure, start_span
 from rag_assistant.query import QueryError
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -21,6 +22,7 @@ st.warning(
 )
 
 settings = get_settings()
+configure(settings)
 st.caption(
     f"Modèle : `{settings.ollama_model}` · embeddings : "
     f"{'déterministes (tests)' if settings.use_fake_embeddings else settings.ollama_embed_model} · "
@@ -38,7 +40,8 @@ with st.form("ask"):
 
 if submitted:
     try:
-        result = answer(question, settings)
+        with start_span("rag.ui.ask", {"rag.operation": "ui_ask"}):
+            result = answer(question, settings)
     except QueryError as exc:
         st.error(str(exc))
     except Exception:

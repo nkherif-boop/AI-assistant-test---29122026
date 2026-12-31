@@ -16,5 +16,24 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Optional Splunk OTel Collector. Start with:
+  #   docker compose --profile observability up -d
+  # Point the app at it with OTEL_ENABLED=true and
+  # OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317
+  # SPLUNK_ACCESS_TOKEN / SPLUNK_REALM must come from the host environment.
+  splunk-otel-collector:
+    image: quay.io/signalfx/splunk-otel-collector:0.136.1@sha256:5cb5da7de098391a88f11e30330290b7c8f9e3bd1004ae4ab58d98ef97ce4ed8
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+    environment:
+      SPLUNK_ACCESS_TOKEN: ${SPLUNK_ACCESS_TOKEN:-}
+      SPLUNK_REALM: ${SPLUNK_REALM:-us0}
+      SPLUNK_LISTEN_INTERFACE: 0.0.0.0
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   ollama_data:

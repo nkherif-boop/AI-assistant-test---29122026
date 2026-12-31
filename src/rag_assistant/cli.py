@@ -9,6 +9,7 @@ import sys
 from rag_assistant.config import get_settings
 from rag_assistant.generate import answer
 from rag_assistant.ingest import ingest
+from rag_assistant.observability import configure, shutdown, start_span
 from rag_assistant.query import QueryError
 
 
@@ -27,7 +28,8 @@ def _cmd_ingest(_args: argparse.Namespace) -> int:
 
 def _cmd_ask(args: argparse.Namespace) -> int:
     try:
-        result = answer(args.question)
+        with start_span("rag.cli.ask", {"rag.operation": "cli_ask"}):
+            result = answer(args.question)
     except QueryError as exc:
         print(f"Invalid query: {exc}", file=sys.stderr)
         return 2
@@ -87,10 +89,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     _configure_logging()
-    get_settings()  # fail fast on bad env
+    settings = get_settings()  # fail fast on bad env
+    configure(settings)
     parser = build_parser()
     args = parser.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    finally:
+        shutdown()
 
 
 if __name__ == "__main__":
