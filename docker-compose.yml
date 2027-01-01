@@ -16,5 +16,22 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Optional OTLP collector for SPLUNK_AO_USE_OTEL_PIPELINE=true.
+  # Native path is the splunk-ao SDK talking to Agent Observability directly.
+  #   docker compose --profile observability up -d
+  splunk-otel-collector:
+    image: quay.io/signalfx/splunk-otel-collector:0.136.1@sha256:5cb5da7de098391a88f11e30330290b7c8f9e3bd1004ae4ab58d98ef97ce4ed8
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+    environment:
+      SPLUNK_ACCESS_TOKEN: ${SPLUNK_AO_O11Y_TOKEN:-}
+      SPLUNK_REALM: ${SPLUNK_AO_REALM:-us0}
+      SPLUNK_LISTEN_INTERFACE: 0.0.0.0
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   ollama_data:

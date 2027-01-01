@@ -6,10 +6,10 @@ All sample documents are labeled `DOCUMENT FICTIF / FICTIONAL DOCUMENT`. They co
 
 ## Requirements
 
-- Python 3.11+
+- **Python 3.11 or 3.12** (not 3.14 — `pydantic-core` fails to build/install on 3.14)
 - [Ollama](https://ollama.com) for live answers (not needed for tests)
 
-Tests mock embeddings and the LLM so CI can run without a GPU or Ollama.
+Tests mock embeddings and the LLM so CI can run without a GPU or Ollama. OpenTelemetry export is **off by default** and is not required for tests.
 
 ## 1. Install Ollama and pull a small model
 
@@ -97,6 +97,75 @@ See `.env.example`:
 | `COLLECTION_NAME` | `internal_docs` | Collection name |
 | `DOCS_PATH` | `./data/docs` | Seed markdown/text files |
 | `RAG_USE_FAKE_EMBEDDINGS` | `false` | Deterministic embeddings for tests |
+| `SPLUNK_AO_ENABLED` | `false` | Enable native Splunk Agent Observability (`splunk-ao`). Alias: `OTEL_ENABLED` |
+| `SPLUNK_AO_PROJECT` | `rag-assistant` | AO project name |
+| `SPLUNK_AO_AGENT_STREAM` | `rag-assistant-local` | AO agent stream |
+| `OTEL_SERVICE_NAME` | `rag-assistant` | OTel service name in Splunk APM |
+| `SPLUNK_AO_CONSOLE_URL` | unset | On-prem console URL (http/https, no credentials in the URL) |
+| `SPLUNK_AO_API_KEY` | unset | On-prem API key; **local `.env` only** |
+| `SPLUNK_AO_REALM` | unset | O11y Cloud realm (e.g. `us0`) |
+| `SPLUNK_AO_O11Y_TOKEN` | unset | O11y ingest token; **local `.env` only** |
+
+## Splunk Agent Observability
+
+Instrumentation uses the **native Splunk Agent Observability Python SDK** [`splunk-ao`](https://pypi.org/project/splunk-ao/) (v0.10.0), not the generic Splunk OTel APM distro (`splunk-opentelemetry`) and not a hand-rolled OTLP exporter.
+
+There is **no Ollama-specific auto-instrumentor** in the SDK. LangChain/ChatOllama is covered by `splunk_ao.handlers.langchain.SplunkAOCallback`. OpenAI-compatible wrappers (`splunk_ao.openai`) are unused here — this app talks to local Ollama.
+
+With `SPLUNK_AO_ENABLED=false` (the default) the SDK is not initialized: no export, no token, tests stay green.
+
+When enabled, init is:
+
+```python
+from splunk_ao import splunk_ao_context, otel
+
+splunk_ao_context.init(project="rag-assistant", agent_stream="rag-assistant-local")
+otel.add_splunk_ao_span_processor(tracer_provider, project="rag-assistant", agentstream="rag-assistant-local")
+# ChatOllama(..., callbacks=[SplunkAOCallback()])  # redacted wrapper in this repo
+```
+
+**Do not send real payslips.** Seed docs are labeled FICTIF. Custom span attributes are a truncated question, source filenames, models, latency, and token counts. The LangChain callback redacts retrieved document bodies from prompts before export.
+
+Do not mix on-prem vars (`SPLUNK_AO_API_KEY` + `SPLUNK_AO_CONSOLE_URL`) with O11y Cloud vars (`SPLUNK_AO_REALM` + `SPLUNK_AO_O11Y_TOKEN`). Missing credentials fail at startup (no dummy token).
+
+### Splunk Observability Cloud (SaaS)
+
+```bash
+export SPLUNK_AO_ENABLED=true
+export SPLUNK_AO_PROJECT=rag-assistant
+export SPLUNK_AO_AGENT_STREAM=rag-assistant-local
+export OTEL_SERVICE_NAME=rag-assistant
+export SPLUNK_AO_REALM=us0
+export SPLUNK_AO_O11Y_TOKEN=...   # never commit
+python -m rag_assistant ask "What is Alex Martin's notice period?"
+```
+
+### On-prem / standalone Agent Observability
+
+```bash
+export SPLUNK_AO_ENABLED=true
+export SPLUNK_AO_PROJECT=rag-assistant
+export SPLUNK_AO_AGENT_STREAM=rag-assistant-local
+export SPLUNK_AO_CONSOLE_URL=https://console.example.internal
+export SPLUNK_AO_API_KEY=...   # never commit
+python -m rag_assistant ingest
+```
+
+### Optional OTLP collector (SDK pipeline flag)
+
+The SDK can forward traces through a collector with `SPLUNK_AO_USE_OTEL_PIPELINE=true` and `OTEL_EXPORTER_OTLP_ENDPOINT`. That still requires AO API credentials. Collector ports on `docker compose --profile observability` are loopback-only.
+
+### Traces to expect (Agent Observability / APM)
+
+| Span / event | When | Notable attributes |
+| --- | --- | --- |
+| `rag.ingest` | `python -m rag_assistant ingest` | chunk/source counts, filenames, embed model, `rag.latency_ms` |
+| `rag.retrieve` | every question | truncated `rag.question`, `k`, retrieved filenames |
+| `rag.chroma.search` | vector search | `rag.k` |
+| `rag.embeddings` / `rag.embeddings.query` | embed | model name, count — **not** the text |
+| `rag.ask` | CLI / UI query | question, models, retrieved sources |
+| `rag.llm` + `SplunkAOCallback` chat/LLM nodes | Ollama via LangChain | model, token counts; prompt bodies redacted |
+| `rag.cli.ask` / `rag.ui.ask` | entry | `rag.operation` |
 
 ## Tests (no GPU, no Ollama)
 
@@ -110,8 +179,8 @@ Ingest and retrieval tests use hash-based embeddings and a scripted LLM. GitHub 
 
 ```
 data/docs/          fictional contracts and payslips
-src/rag_assistant/  ingest, retrieve, generate, CLI, Streamlit UI
-tests/              mocked ingest/retrieve tests
+src/rag_assistant/  ingest, retrieve, generate, CLI, Streamlit UI, observability
+tests/              mocked ingest/retrieve/telemetry tests
 ```
 
 ## Security notes
@@ -120,3 +189,4 @@ tests/              mocked ingest/retrieve tests
 - Ingest allows only `.md` / `.txt` under `DOCS_PATH`, skips symlinks, and caps file size.
 - Queries are length-limited; answers cite retrieved files rather than trusting the model alone.
 - Sample “HR” text is dummy data. Do not drop real payslips or contracts into `data/docs` unless you intend them to live on this machine.
+- Observability is opt-in via `splunk-ao`. Tokens live in environment variables; `.env` is gitignored. Custom spans and the LangChain callback omit retrieved document bodies.

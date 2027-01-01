@@ -12,6 +12,7 @@ from langchain_core.documents import Document
 
 from rag_assistant.config import Settings, get_settings
 from rag_assistant.embeddings import build_embeddings
+from rag_assistant.observability import record_query, sanitize_question, source_names, start_span
 from rag_assistant.query import normalize_query
 from rag_assistant.store import open_store, similarity_search
 
@@ -44,8 +45,23 @@ def retrieve(
 ) -> list[RetrievedChunk]:
     cfg = settings or get_settings()
     cleaned = normalize_query(query, cfg)
-    logger.info("retrieve k=%s query_chars=%s", k or cfg.retrieve_k, len(cleaned))
-    embeddings = build_embeddings(cfg)
-    store = open_store(cfg, embeddings, persist_dir=persist_dir)
-    pairs = similarity_search(store, cleaned, k=k or cfg.retrieve_k)
-    return [_to_chunk(doc, score) for doc, score in pairs]
+    top_k = k or cfg.retrieve_k
+    logger.info("retrieve k=%s query_chars=%s", top_k, len(cleaned))
+    with start_span(
+        "rag.retrieve",
+        {
+            "rag.operation": "retrieve",
+            "rag.question": sanitize_question(cleaned),
+            "rag.k": top_k,
+            "gen_ai.request.model": cfg.ollama_embed_model,
+            "rag.collection": cfg.collection_name,
+        },
+    ) as span:
+        embeddings = build_embeddings(cfg)
+        store = open_store(cfg, embeddings, persist_dir=persist_dir)
+        pairs = similarity_search(store, cleaned, k=top_k)
+        chunks = [_to_chunk(doc, score) for doc, score in pairs]
+        span.set_attribute("rag.retrieved_count", len(chunks))
+        span.set_attribute("rag.retrieved_sources", source_names(chunks))
+        record_query("retrieve")
+        return chunks

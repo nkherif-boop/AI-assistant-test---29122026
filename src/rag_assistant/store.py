@@ -12,6 +12,7 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
 from rag_assistant.config import Settings
+from rag_assistant.observability import start_span
 
 
 def persist_path(settings: Settings, persist_dir: Path | None = None) -> Path:
@@ -57,4 +58,5 @@ def open_store(settings: Settings, embeddings: Embeddings, persist_dir: Path | N
 
 
 def similarity_search(store: Chroma, query: str, k: int) -> list[tuple[Document, float]]:
-    return store.similarity_search_with_score(query, k=k)
+    with start_span("rag.chroma.search", {"rag.k": k, "rag.operation": "chroma_search"}):
+        return store.similarity_search_with_score(query, k=k)
