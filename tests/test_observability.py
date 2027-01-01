@@ -5,10 +5,11 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from rag_assistant.config import Settings
+from rag_assistant.config import Settings, get_settings
 from rag_assistant.generate import RagAnswer, answer
 from rag_assistant.ingest import ingest
 from rag_assistant.observability import (
+    _secret_configured,
     configure,
     langchain_callbacks,
     redact_prompt_text,
@@ -134,6 +135,25 @@ def test_enabled_requires_ao_credentials(settings: Settings, monkeypatch: pytest
     cfg = settings.model_copy(update={"splunk_ao_enabled": True, "splunk_ao_realm": "us0"})
     with pytest.raises(ValueError, match="SPLUNK_AO_O11Y_TOKEN"):
         configure(cfg, force=True)
+
+
+def test_cwd_dotenv_token_seen_without_export(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SPLUNK_AO_O11Y_TOKEN", raising=False)
+    monkeypatch.delenv("SPLUNK_AO_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text(
+        "SPLUNK_AO_O11Y_TOKEN=test-dotenv-o11y-token\n",
+        encoding="utf-8",
+    )
+    get_settings.cache_clear()
+    try:
+        assert not _secret_configured("SPLUNK_AO_O11Y_TOKEN")
+        get_settings()
+        assert _secret_configured("SPLUNK_AO_O11Y_TOKEN")
+    finally:
+        get_settings.cache_clear()
 
 
 def test_redact_prompt_drops_document_bodies() -> None:
