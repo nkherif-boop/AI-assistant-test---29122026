@@ -6,6 +6,7 @@ import re
 from functools import lru_cache
 from urllib.parse import urlparse
 
+from dotenv import load_dotenv
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -163,4 +164,8 @@ class Settings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    # pydantic-settings reads .env for declared fields only; secrets used via
+    # os.environ (SPLUNK_AO_O11Y_TOKEN, SPLUNK_AO_API_KEY) need this inject.
+    # Relative ".env" is cwd, matching Settings.env_file. Does not override.
+    load_dotenv(".env")
     return Settings()
