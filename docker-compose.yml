@@ -1,0 +1,20 @@
+# Optional local Ollama. The Python app and Chroma stay on the host.
+# Bind to loopback so the API is not exposed on LAN/WAN.
+#
+#   docker compose up -d
+#   docker compose exec ollama ollama pull llama3.2
+#   docker compose exec ollama ollama pull nomic-embed-text
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  ollama_data:
